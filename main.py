@@ -28,7 +28,7 @@ for raw in sys.stdin:
     r4=(c/h[-4]-1) if len(h)>=4 else 0.0
     if chosen is None:
         # choose asset to hold: prefer ETH, else whoever has best recent 8-step return after step 8
-        if a=='ETH' and len(h)>=2:
+        if a=='ETH' and len(h)>=1:
             act=("buy",100); pending[a]=("buy",t); chosen=a
     elif chosen==a:
         if r8<-0.015 and held.get(a,False):

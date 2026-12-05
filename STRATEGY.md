@@ -13,7 +13,7 @@ trades as rarely as possible.
 
 ## Decision rule
 
-- As soon as ETH's second line arrives, buy 100% of holdings worth of ETH
+- As soon as ETH's first line arrives, buy 100% of holdings worth of ETH
   (fill at the next open). ETH is chosen as the most liquid of the three.
 - While holding ETH, if its 9-step return falls below -1.5% (trend break /
   drawdown control), sell 100%.
