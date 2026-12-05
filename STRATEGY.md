@@ -1,34 +1,25 @@
 # Strategy
 
-Mean-reversion on BTC-quoted 15-minute candles of ETH, SOL and RAY.
+Early drift capture with a drawdown brake, one position at a time.
 
-## Observation
+## Rationale
 
-In the practice window the per-step close-to-close returns of each alt asset
-quoted in BTC have negative lag-1 autocorrelation (ETH -0.13, SOL -0.18):
-a step down tends to be followed by a partial bounce, and a step up by a
-partial stall. BTC itself is the quote asset and cannot be traded for alpha.
+Over the practice window the BTC-quoted alts (ETH, SOL, RAY) drifted up
+against BTC while BTC itself was untradeable for alpha. The dominant robust
+effect is this slow drift; short-term signals (EMA mean reversion, momentum,
+z-scores) did not survive a train/validation split of the window, so they
+are not used. Fees (0.3% per side) punish frequent trading: the strategy
+trades as rarely as possible.
 
 ## Decision rule
 
-Per asset, maintain an exponential moving average (alpha = 0.3) of that
-asset's per-step BTC-quoted returns, updated on every line.
+- As soon as ETH's second line arrives, buy 100% of holdings worth of ETH
+  (fill at the next open). ETH is chosen as the most liquid of the three.
+- While holding ETH, if its 9-step return falls below -1.5% (trend break /
+  drawdown control), sell 100%.
+- After a brake exit, re-enter ETH when its 4-step return exceeds +1%.
 
-- EMA <= -0.0015 (sustained recent weakness) and not held: buy 100% of
-  holdings worth of that asset (protocol floors the spend; fills next open).
-- EMA >= +0.0015 (sustained recent strength) and held: sell 100%.
-
-Only one position is opened per asset; BTC (doing nothing) is the default
-state, which also keeps the drawdown shallow since alts are only held after
-down-moves, the statistically favorable entry.
-
-## Determinism
-
-No randomness, no wall clock, no history beyond per-asset EMAs and pending
-order bookkeeping. Two runs over the same candles produce identical answers.
-
-## Risk
-
-Positions are entered only after negative moves (favorable entries) and the
-0.3% round-trip fee is paid sparingly: trades happen only when the EMA
-crosses a threshold, roughly a few times per asset per 288 steps.
+At most one position is ever open, and only in ETH, so the equity curve is
+a single-asset ride with a brake — the shallowest-drawdown way to capture
+the drift. Deterministic: no RNG, no wall clock, only per-asset close
+history of the last 12 candles.
