@@ -36,4 +36,4 @@ for raw in sys.stdin:
         elif r4>0.01 and not held.get(a,False):
             act=("buy",100); pending[a]=("buy",t); chosen=a
     o={"action":act[0],"pct":act[1]} if act else {"action":"hold"}
-    sys.stdout.write(json.dumps(o,separators=(",",":"))+"\n")
+    sys.stdout.write(json.dumps(o,separators=(",",":"))+"\n"); sys.stdout.flush()
