@@ -1,39 +1,72 @@
-import json, sys
-STEP=900000
-# per-asset drift hold with brake: hold the strongest of ETH/SOL/RAY early, brake on 8-step -1.5%
-RET8={}; hist={}
-pending={}; held={}
-chosen=None
+#!/usr/bin/env python3
+"""BTC Ledger drift rider — deterministic line-protocol bot.
+
+Protocol: read one JSON line per tick, answer exactly one JSON line
+({"action": ...}) per input line, flushing stdout after each answer.
+
+Strategy (ETH only):
+- Buy 100% on ETH's first line ever seen (fill happens at next open).
+- Hold while the 9-step return is >= -1.5%.
+- Sell 100% when ETH's 9-step return (close vs close 9 lines ago of
+  the same asset) falls below -1.5%.
+- After such an exit, re-buy 100% when ETH's 4-step return rises
+  above +1%.
+
+No randomness, no wall clock — decisions depend only on the per-asset
+close history (max 12 closes).
+"""
+
+import json
+import sys
+from collections import deque
+
+DRAWDOWN_EXIT = -0.015  # 9-step return threshold to sell everything
+REBOUND_ENTRY = 0.01    # 4-step return threshold to re-buy after exit
+MAX_HISTORY = 12
+
+history = {}          # asset -> deque of closes (max 12)
+holding = False       # currently long ETH?
+awaiting_rebuy = False  # after a drawdown exit, wait for a rebound
+first_line = True     # trigger the initial 100% ETH buy
+
 for raw in sys.stdin:
-    raw=raw.strip()
+    raw = raw.strip()
     if not raw:
-        sys.stdout.write('{"action":"hold"}\n'); continue
-    line=json.loads(raw)
-    a=line["asset"]; t=line["t"]; c=int(line["close"])
-    h=hist.setdefault(a,[])
-    h.append(c)
-    if len(h)>9: h.pop(0)
-    if a in pending:
-        side,pt=pending[a]
-        if t==pt+STEP:
-            if side=="buy": held[a]=True
-            else:
-                held[a]=False
-                if chosen==a: chosen=None
-            del pending[a]
+        sys.stdout.write('{"action":"hold"}\n')
+        sys.stdout.flush()
+        continue
+
+    tick = json.loads(raw)
+    asset = tick["asset"]
+    close = float(tick["close"])
+
+    dq = history.setdefault(asset, deque(maxlen=MAX_HISTORY))
+
+    action = {"action": "hold"}
+
+    if asset == "ETH":
+        if first_line:
+            # Buy 100% worth of ETH on its very first line.
+            action = {"action": "buy", "pct": 100}
+            holding = True
+            first_line = False
         else:
-            del pending[a]
-    act=None
-    r8=(c/h[0]-1) if len(h)>=9 else 0.0
-    r4=(c/h[-4]-1) if len(h)>=4 else 0.0
-    if chosen is None:
-        # choose asset to hold: prefer ETH, else whoever has best recent 8-step return after step 8
-        if a=='ETH' and len(h)>=1:
-            act=("buy",100); pending[a]=("buy",t); chosen=a
-    elif chosen==a:
-        if r8<-0.015 and held.get(a,False):
-            act=("sell",100); pending[a]=("sell",t)
-        elif r4>0.01 and not held.get(a,False):
-            act=("buy",100); pending[a]=("buy",t); chosen=a
-    o={"action":act[0],"pct":act[1]} if act else {"action":"hold"}
-    sys.stdout.write(json.dumps(o,separators=(",",":"))+"\n"); sys.stdout.flush()
+            ret9 = close / dq[-9] - 1.0 if len(dq) >= 9 else None
+            ret4 = close / dq[-4] - 1.0 if len(dq) >= 4 else None
+
+            if holding and ret9 is not None and ret9 < DRAWDOWN_EXIT:
+                # Deep 9-step drawdown: exit fully.
+                action = {"action": "sell", "pct": 100}
+                holding = False
+                awaiting_rebuy = True
+            elif (not holding and awaiting_rebuy
+                  and ret4 is not None and ret4 > REBOUND_ENTRY):
+                # Rebound confirmed: get back in fully.
+                action = {"action": "buy", "pct": 100}
+                holding = True
+                awaiting_rebuy = False
+
+    dq.append(close)
+
+    sys.stdout.write(json.dumps(action) + "\n")
+    sys.stdout.flush()
